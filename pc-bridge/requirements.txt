@@ -1,0 +1,4 @@
+joycon-python==0.2.4
+hidapi
+pyglm
+websockets==12.0
