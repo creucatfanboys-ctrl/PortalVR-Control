@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PortalVR</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#02040b;color:#dff;font-family:Arial,sans-serif}
+#stage{position:absolute;inset:0;display:flex} .eye{width:50%;height:100%;position:relative;overflow:hidden;border-right:1px solid #24364c;background:radial-gradient(ellipse at center,#10243a 0%,#050a14 65%,#010207 100%)}
+canvas{width:100%;height:100%;display:block}.hud{position:absolute;left:10px;top:8px;font-size:11px;color:#8cecff;text-shadow:0 0 8px #00bfff;pointer-events:none}
+#panel{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:4;display:flex;gap:6px;align-items:center}
+button{background:#102d42;color:#bdf;border:1px solid #27cfff;border-radius:8px;padding:7px 10px;font-size:11px}
+#info{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:4;background:#06101dcc;padding:5px 9px;border-radius:8px;font-size:10px;color:#bde}
+video{display:none}
+</style>
+</head>
+<body>
+<div id="stage"><div class="eye"><canvas id="leftEye"></canvas><div class="hud">PORTALVR · LEFT EYE</div></div><div class="eye"><canvas id="rightEye"></canvas><div class="hud">PORTALVR · RIGHT EYE</div></div></div>
+<div id="panel"><button id="hands">Enable hand tracking</button><button id="cal">Recenter</button></div>
+<div id="info">Waiting for PC bridge · stereo preview · gyro + hand tracking</div>
+<video id="cam" playsinline autoplay muted></video>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script>
+const info=document.getElementById('info'), video=document.getElementById('cam');
+const canvases=[document.getElementById('leftEye'),document.getElementById('rightEye')];
+const ctx=canvases.map(c=>c.getContext('2d'));
+let pose={alpha:0,beta:0,gamma:0},base={alpha:0,beta:0,gamma:0},joy={left:{},right:{}},hands=[];
+function resize(){for(let i=0;i<2;i++){let r=canvases[i].getBoundingClientRect();canvases[i].width=Math.max(1,Math.floor(r.width*devicePixelRatio));canvases[i].height=Math.max(1,Math.floor(r.height*devicePixelRatio));}}
+window.addEventListener('resize',resize);resize();
+window.portalVrReceive=(raw)=>{try{let d=JSON.parse(raw);if(d.type==='portalvr-state'||d.type==='joycon'){joy=d;info.textContent='PC bridge connected · L '+(d.left?'online':'—')+' · R '+(d.right?'online':'—');}}catch(e){}};
+window.addEventListener('deviceorientation',e=>{pose={alpha:e.alpha||0,beta:e.beta||0,gamma:e.gamma||0};});
+document.getElementById('cal').onclick=()=>{base={...pose};};
+function drawHand(c,landmarks,w,h,eye){if(!landmarks)return;const links=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]];
+c.strokeStyle='#4fffd0';c.lineWidth=2.2;for(const chain of links){c.beginPath();chain.forEach((id,j)=>{let p=landmarks[id];let x=(1-p.x)*w+(eye===0?-5:5);let y=p.y*h;j?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();}
+c.fillStyle='#ffffff';for(const p of landmarks){c.beginPath();c.arc((1-p.x)*w+(eye===0?-5:5),p.y*h,2.2,0,Math.PI*2);c.fill();}}
+function frame(){for(let i=0;i<2;i++){let c=ctx[i],w=canvases[i].width,h=canvases[i].height;c.clearRect(0,0,w,h);let yaw=(pose.alpha-base.alpha)*Math.PI/180,pitch=(pose.beta-base.beta)*Math.PI/180,roll=(pose.gamma-base.gamma)*Math.PI/180;
+c.save();c.translate(w/2,h/2);c.rotate(-roll);c.strokeStyle='#16435a';c.lineWidth=1;for(let z=0;z<18;z++){let r=20+z*24;c.beginPath();c.ellipse(0,0,r*1.7,r,0,0,Math.PI*2);c.stroke();}c.strokeStyle='#37cfff';c.beginPath();c.moveTo(-18,0);c.lineTo(18,0);c.moveTo(0,-18);c.lineTo(0,18);c.stroke();c.restore();
+c.fillStyle='#8cecff';c.font='12px Arial';c.fillText('Yaw '+((pose.alpha-base.alpha)|0)+'°  Pitch '+((pose.beta-base.beta)|0)+'°',10,h-18);
+if(hands.length)hands.forEach(hand=>drawHand(c,hand,w,h,i));
+let btn=joy.buttons||{};c.fillStyle='#b8eaff';c.font='11px Arial';c.fillText('Joy-Con stream: '+(joy.type?'LIVE':'waiting'),10,38);
+}requestAnimationFrame(frame);}frame();
+async function enableHands(){try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera API unavailable in this WebView');const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:640,height:480},audio:false});video.srcObject=stream;await video.play();if(!window.Hands)throw new Error('MediaPipe Hands library did not load');const tracker=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands/'+f});tracker.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.55,minTrackingConfidence:.55});tracker.onResults(r=>{hands=(r.multiHandLandmarks||[]);});const camera=new Camera(video,{onFrame:async()=>{await tracker.send({image:video});},width:640,height:480});camera.start();info.textContent='Hand tracking active · point the visible phone camera at your hands';}catch(e){info.textContent='Hand tracking unavailable: '+e.message;}}
+document.getElementById('hands').onclick=enableHands;
+</script>
+</body></html>
